@@ -96,9 +96,9 @@ A screenshot to show how the OpenCode command line interface (CLI) looks like.
 
 ## How OpenCode remembers things: three layers ([docs](https://opencode.ai/docs/rules/))
 
-- **`AGENTS.md`** — persistent project guidance; coding standards, build commands, architecture notes, and team conventions. Put it in the repo root and commit it.
-- **Instructions** (opencode.json) — additional instruction sources for more specialized project guidance. Useful for keeping the main AGENTS.md focused. ([docs](https://opencode.ai/v2/docs/instructions))
-- **Skills** (`.opencode/skills/<name>/SKILL.md`) — reusable procedures OpenCode can discover and load when relevant, such as releases, migrations, testing, or code review. ([docs](https://opencode.ai/docs/skills/))
+- **[`AGENTS.md`](https://agents.md/)** — persistent project guidance: coding standards, build commands, architecture notes, and team conventions. Put it in the repo root and commit it; [agents.md](https://agents.md/) lists the coding agents and harnesses that honour this convention.
+- **Instructions** (`opencode.json`) — additional instruction sources for more specialized project guidance. Useful for keeping the main `AGENTS.md` focused. ([docs](https://opencode.ai/v2/docs/instructions))
+- **Skills** (`.agents/skills/<name>/SKILL.md`) — reusable procedures OpenCode can discover and load when relevant, such as releases, migrations, testing, or code review, following the portable [Agent Skills specification](https://agentskills.io/home) (OpenCode also checks `.opencode/skills/<name>/SKILL.md`; [docs](https://opencode.ai/docs/skills/)). To ensure a specific skill is used rather than relying on automatic discovery, invoke it explicitly with `/name-of-the-skill`.
 
 ## Subagents — keeping context clean ([docs](https://opencode.ai/docs/agents/))
 
@@ -119,8 +119,35 @@ A screenshot to show how the OpenCode command line interface (CLI) looks like.
 - Coding with agentic agents can potentially affect more of the system than intended.
 
 - Sandboxing means running the agent inside an isolated environment with limited
-access to the host computer. For example, a Docker container can expose only
-the project directory that the agent needs.
+  access to the host computer. For example, a Docker container can expose only
+  the project directory that the agent needs.
+
+:::{admonition} Network access for tools and skills
+:class: warning
+
+Tools or skills that interact with the internet — for example downloading
+datasets, installing packages, fetching documentation, calling remote model
+APIs, or connecting to external services — will not work under strict offline
+sandboxing (such as `docker run --network none`) and may require additional
+container flags (such as omitting `--network none`, passing proxy variables
+with `-e HTTPS_PROXY`, or configuring an outbound network/port mapping).
+Enable only the network access your workflow requires, since outbound internet
+access also increases data-exfiltration risk.
+:::
+
+:::{admonition} Reusing global configuration inside Docker
+:class: note
+
+A Docker container starts with its own isolated filesystem and does not see
+global agent settings or user-level skills stored in your host home directory.
+If you want the sandboxed agent to use your global configuration (for example
+`~/.config/opencode/` or global skills in `~/.agents/skills/`), you must
+explicitly mount those paths into the container — ideally read-only, e.g.
+`-v "$HOME/.config/opencode:/root/.config/opencode:ro"` — and pass any
+required API credentials deliberately (for example via `-e`). Avoid mounting
+your entire `$HOME` directory, as that would expose unrelated SSH keys, tokens,
+and personal files to the agent.
+:::
 
 :::{exercise} Demo: Iris dataset analysis with OpenCode
 in this excersize we consider two setups:
@@ -425,12 +452,17 @@ RUN pip install -r requirements.txt
 ```bash
 # Run with limited access
 docker run -it \
-  --network none \          # No network access
+  --network none \          # No network access (remove/adjust if tools or APIs need internet)
   --read-only \             # Read-only root filesystem
   --tmpfs /tmp \            # Writable tmp only
-  -v $(pwd):/project \      # Mount project directory
+  -v "$(pwd):/project" \    # Mount project directory
   my-agent-container
 ```
+
+Note that `--network none` blocks remote model APIs as well as any tools or
+skills that fetch external resources, and any global configuration you wish to
+reuse from the host must be mounted explicitly (for example
+`-v "$HOME/.config/opencode:/root/.config/opencode:ro"`).
 
 
 ## Supervision strategies
